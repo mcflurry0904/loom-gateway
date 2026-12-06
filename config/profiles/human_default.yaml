@@ -1,0 +1,21 @@
+profile:
+  name: "human_default"
+  tap:
+    jitter_sigma_mm: 1.2
+    jitter_max_radius_mm: 3.0
+    dwell_mean_ms: 85.0
+    dwell_std_ms: 20.0
+    dwell_min_ms: 45.0
+    dwell_max_ms: 150.0
+  swipe:
+    endpoint_jitter_sigma_mm: 1.0
+    endpoint_jitter_max_mm: 2.5
+    curvature_mean: 0.06
+    curvature_std: 0.03
+    curvature_max: 0.15
+    default_duration_ms: 380.0
+    start_dwell_range_ms: [15.0, 35.0]
+    end_dwell_range_ms: [10.0, 25.0]
+    segment_step_mm: 1.5
+    min_segments: 12
+    max_segments: 40

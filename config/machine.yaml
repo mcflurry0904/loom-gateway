@@ -1,0 +1,27 @@
+machine:
+  name: "loom-gantry-01"
+  work_area_mm:
+    x_min: 0.0
+    x_max: 400.0
+    y_min: 0.0
+    y_max: 400.0
+  home_position_mm: [0.0, 0.0]
+  feedrate_mm_per_min:
+    rapid_travel: 18000.0
+    swipe_min: 1200.0
+    swipe_max: 15000.0
+
+z_actuator:
+  mode: "solenoid_m3"
+  down_command: "M3 S1000"
+  up_command: "M5"
+  engage_delay_ms: 25
+  release_delay_ms: 25
+  max_continuous_on_ms: 1500
+  min_cooldown_ms: 80
+
+serial:
+  port: "/dev/ttyLoomGRBL"
+  baudrate: 115200
+  timeout_sec: 2.0
+  command_timeout_sec: 10.0

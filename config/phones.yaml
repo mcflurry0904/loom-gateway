@@ -1,0 +1,14 @@
+phones:
+  phone_01:
+    screen_resolution: [1080, 2400]
+    calibration_points:
+      pixel: [[0, 0], [1080, 0], [1080, 2400], [0, 2400]]
+      physical_mm: [[20.0, 20.0], [92.0, 20.0], [92.0, 180.0], [20.0, 180.0]]
+    safe_margin_mm: 2.0
+
+  phone_02:
+    screen_resolution: [1080, 2400]
+    calibration_points:
+      pixel: [[0, 0], [1080, 0], [1080, 2400], [0, 2400]]
+      physical_mm: [[110.0, 20.0], [182.0, 20.0], [182.0, 180.0], [110.0, 180.0]]
+    safe_margin_mm: 2.0

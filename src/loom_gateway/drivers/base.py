@@ -1,0 +1,46 @@
+from typing import Literal, Protocol
+
+from loom_motion.transport.base import Transport
+
+from ..schemas import CameraDescriptor, FaultInjectionConfig, SlotConfig, SlotPowerState
+
+
+class CameraProvider(Protocol):
+    async def list_cameras(self) -> list[CameraDescriptor]: ...
+
+
+class PowerDriver(Protocol):
+    async def get_status(self) -> dict[str, SlotPowerState]: ...
+
+    async def set_charging(self, slot_id: str, enabled: bool) -> SlotPowerState: ...
+
+
+class SlotRegistryDriver(Protocol):
+    async def list_slots(self) -> list[SlotConfig]: ...
+
+    async def upsert_slot(self, slot: SlotConfig) -> SlotConfig: ...
+
+    async def remove_slot(self, slot_id: str) -> bool: ...
+
+
+class FaultDriver(Protocol):
+    async def configure_faults(self, config: FaultInjectionConfig) -> FaultInjectionConfig: ...
+
+
+class RackDriver(Protocol):
+    rack_id: str
+    driver_kind: Literal["mock", "virtual", "hardware"]
+
+    async def startup(self) -> None: ...
+
+    async def shutdown(self) -> None: ...
+
+    def get_motion_transport(self) -> Transport: ...
+
+    def get_camera_provider(self) -> CameraProvider: ...
+
+    def get_power_driver(self) -> PowerDriver: ...
+
+    def get_slot_registry(self) -> SlotRegistryDriver: ...
+
+    def get_fault_driver(self) -> FaultDriver | None: ...
