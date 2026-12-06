@@ -27,9 +27,10 @@ class VirtualRackDriver(MemoryDriver):
             timeout=settings.request_timeout_sec,
             transport=http_transport,
         )
-        serial = load_machine(config.machine_config).serial
+        machine = load_machine(config.machine_config)
         self.transport = RackSerialTransport(
-            serial.model_copy(update={"port": settings.grbl_socket_url})
+            machine.serial.model_copy(update={"port": settings.grbl_socket_url}),
+            up_command=machine.z_actuator.up_command,
         )
         self.ids: set[str] = set()
 
@@ -85,8 +86,12 @@ class VirtualRackDriver(MemoryDriver):
         return TypeAdapter(dict[str, SlotPowerState]).validate_python(data.get("slots", data))
 
     async def set_charging(self, slot_id: str, enabled: bool) -> SlotPowerState:
-        await self.request("PATCH", "power/" + quote(slot_id, safe=""), {"charging": enabled})
-        return (await self.get_status())[slot_id]
+        data = await self.request(
+            "PATCH", "power/" + quote(slot_id, safe=""), {"charging": enabled}
+        )
+        if data is None:
+            return (await self.get_status())[slot_id]
+        return SlotPowerState.model_validate(data)
 
     async def configure_faults(self, config: FaultInjectionConfig) -> FaultInjectionConfig:
         await self.request("POST", "faults", config.model_dump())

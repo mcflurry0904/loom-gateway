@@ -47,3 +47,39 @@ def test_lookup_and_validation(client):
     response = client.post(BASE + "/actions", json={})
     assert response.status_code == 400
     assert response.json()["error"]["trace_id"] == response.headers["X-Loom-Trace-Id"]
+
+
+def test_separate_taps_track_elapsed_cooldown(client, monkeypatch):
+    rack = client.app.state.racks["rack_01"]
+    clock = [100.0]
+    original = rack.controller_for
+
+    def controller_for(*args):
+        controller = original(*args)
+        controller.clock = lambda: clock[0]
+        return controller
+
+    monkeypatch.setattr(rack, "controller_for", controller_for)
+    body = {
+        "intent": {"type": "tap", "phone_id": "phone_01", "pixel_xy": [540, 1200]},
+        "options": {"seed": 42, "include_plan": True},
+    }
+
+    def tap():
+        response = client.post(BASE + "/actions", json=body)
+        assert response.status_code == 200, response.text
+        return response.json()["plan_snapshot"]["segments"][0]
+
+    assert tap()["kind"] != "dwell"
+    assert rack.positions.last_z_up_monotonic == clock[0]
+    clock[0] += 0.025
+    body["options"]["dry_run"] = True
+    preview = tap()
+    assert rack.positions.last_z_up_monotonic == 100.0
+    body["options"]["dry_run"] = False
+    assert tap() == preview
+    assert preview["kind"] == "dwell"
+    assert preview["duration_ms"] == pytest.approx(rack.machine.z_actuator.min_cooldown_ms - 25)
+    assert rack.positions.last_z_up_monotonic == clock[0]
+    clock[0] += 1
+    assert tap()["kind"] != "dwell"

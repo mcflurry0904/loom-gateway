@@ -26,6 +26,7 @@ async def test_mock():
         await driver.configure_faults(FaultInjectionConfig(grbl_timeout_next=True))
         with pytest.raises(GrblExecutionError):
             controller.execute([move])
+    assert (await driver.list_cameras())[0].snapshot_url == "http://localhost/sentry.jpg"
     assert (await driver.set_charging("phone_01", True)).charging
     assert await driver.remove_slot("phone_01")
     assert "phone_01" in load_phones(config.phones_config).phones
@@ -44,6 +45,7 @@ async def test_hardware(tmp_path):
     run = AsyncMock()
     driver = HardwareRackDriver("r", cfg, run)
     await driver.startup()
+    assert await driver.list_cameras() == cfg.hardware.cameras
     slot = (await driver.list_slots())[0].model_copy(update={"slot_id": "phone_03"})
     await driver.upsert_slot(slot)
     assert "phone_03" in load_phones(dest).phones
@@ -55,7 +57,8 @@ async def test_hardware(tmp_path):
     assert "phone_03" not in load_phones(dest).phones
 
 
-async def test_virtual():
+@pytest.mark.parametrize("empty", [False, True])
+async def test_virtual(empty):
     import httpx
 
     from loom_gateway.drivers.virtual import VirtualRackDriver
@@ -68,6 +71,10 @@ async def test_virtual():
 
     def daemon(request):
         calls.append((request.method, request.url.path))
+        if request.method == "PATCH" and request.url.path.startswith("/api/power/"):
+            if empty:
+                return httpx.Response(204)
+            return httpx.Response(200, json={"charging": True, "battery_pct": 89})
         data = {
             "/api/slots": [slot.model_dump(mode="json")],
             "/api/cameras": [],
@@ -81,7 +88,9 @@ async def test_virtual():
         await driver.upsert_slot(slot)
         await driver.remove_slot(slot.slot_id)
         await driver.upsert_slot(slot)
-        assert (await driver.set_charging(slot.slot_id, True)).charging
+        state = await driver.set_charging(slot.slot_id, True)
+        assert state.charging and state.battery_pct == (None if empty else 89)
+        assert calls.count(("GET", "/api/power")) == int(empty)
         assert await driver.list_cameras() == []
         await driver.configure_faults(FaultInjectionConfig())
         assert ("PATCH", "/api/slots/phone_01") in calls
@@ -106,3 +115,71 @@ def test_hardware_fault_route(monkeypatch):
         result = client.post("/api/v1/racks/rack_01/debug/faults", json={})
         assert result.status_code == 501
         assert result.json()["error"]["code"] == "UNSUPPORTED_IN_DRIVER"
+
+
+@pytest.mark.parametrize("kind", ["virtual", "hardware"])
+async def test_grbl_tcp_reconnect_and_configured_lift(tmp_path, kind):
+    import socket
+    from concurrent.futures import ThreadPoolExecutor
+
+    import yaml
+
+    from loom_gateway.drivers.hardware import HardwareRackDriver
+    from loom_gateway.drivers.virtual import VirtualRackDriver
+
+    cfg = load_config("config/gateway.yaml").racks["rack_01"]
+    machine = yaml.safe_load(cfg.machine_config.read_text(encoding="utf8"))
+    machine["z_actuator"].update(mode="coolant_m8", down_command="M8", up_command="M9")
+    machine["serial"].update(timeout_sec=0.15, startup_delay_sec=0, command_timeout_sec=2)
+    cfg.machine_config = tmp_path / "machine.yaml"
+    cfg.machine_config.write_text(yaml.safe_dump(machine), encoding="utf8")
+
+    def serve(listener):
+        sessions = []
+        for _ in range(2):
+            conn, _ = listener.accept()
+            received = bytearray()
+            with conn:
+                conn.settimeout(5)
+                conn.sendall(b"Grbl 1.1h ['$' for help]\r\n")
+                line = bytearray()
+                while chunk := conn.recv(256):
+                    received.extend(chunk)
+                    for byte in chunk:
+                        if byte in (ord("!"), 0x18):
+                            continue
+                        if byte == 10:
+                            if line.strip():
+                                conn.sendall(b"ok\r\n")
+                            line.clear()
+                        else:
+                            line.append(byte)
+            sessions.append(bytes(received))
+        return sessions
+
+    with socket.socket() as listener, ThreadPoolExecutor(1) as worker:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen()
+        listener.settimeout(5)
+        url = f"socket://127.0.0.1:{listener.getsockname()[1]}"
+        cfg.hardware.serial_port = cfg.virtual.grbl_socket_url = url
+        driver = (HardwareRackDriver if kind == "hardware" else VirtualRackDriver)("r", cfg)
+        transport = driver.get_motion_transport()
+        server = worker.submit(serve, listener)
+        try:
+            transport.connect()
+            assert transport.port.readline() == b""
+            assert transport.send_line("G0 X1") == "ok"
+            transport.emergency_stop()
+            with pytest.raises(GrblExecutionError):
+                transport.send_line("G0 X99")
+            # Consume the lift acknowledgement before closing the TCP stream.
+            assert transport.port.readline() == b"ok\r\n"
+            transport.disconnect()
+            assert transport.port is None
+            transport.connect()
+            assert transport.send_line("G0 X2") == "ok"
+        finally:
+            transport.disconnect()
+            await driver.shutdown()
+        assert server.result(timeout=5) == [b"\r\n\r\nG0 X1\n!\x18M9\n", b"\r\n\r\nG0 X2\n"]

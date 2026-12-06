@@ -8,7 +8,7 @@ from typing import Any, TypeVar
 
 import numpy as np
 from loom_motion.config import PhonesConfig, load_machine, load_profile
-from loom_motion.models import MotionState
+from loom_motion.models import MotionPlan, MotionState
 from loom_motion.pipeline import MotionController
 from loom_motion.safety import SafetyViolationError
 from loom_motion.transport.base import GrblExecutionError
@@ -61,6 +61,13 @@ class RackRuntime:
             raise GatewayError("INVALID_CONFIG", str(exc)) from exc
         controller.state = self.positions
         return controller
+
+    def validated_end_state(self, plan: MotionPlan) -> MotionState:
+        state = self.controller.state
+        if state.last_z_up_monotonic is not None:
+            elapsed = max(0.0, self.controller.clock() - state.last_z_up_monotonic)
+            state = state.model_copy(update={"cooldown_elapsed_ms": elapsed * 1000})
+        return self.controller.guard.validate(plan, state)
 
     async def work(self, fn: Callable[..., T], *args: Any) -> T:
         return await asyncio.get_running_loop().run_in_executor(self.worker, partial(fn, *args))
@@ -200,16 +207,14 @@ class RackRuntime:
             if self.alarm is not None:
                 raise GrblExecutionError("interrupted by emergency stop")
             if not opt.dry_run:
-                next_state = await self.work(
-                    lambda: self.controller.guard.validate(plan, self.controller._current_state())
-                )
+                next_state = await self.work(self.validated_end_state, plan)
                 if self.alarm is not None:
                     raise GrblExecutionError("interrupted by emergency stop")
                 report = await self.work(self.transport.execute_program, program)
                 if self.alarm is not None:
                     raise GrblExecutionError("interrupted by emergency stop")
                 if any(s.kind == "z_up" for s in plan.segments):
-                    next_state.last_z_up_monotonic = time.monotonic()
+                    next_state.last_z_up_monotonic = self.controller.clock()
                 self.positions = self.controller.state = next_state
                 count = report.lines_sent
             executed = (time.monotonic() - planned) * 1000 if not opt.dry_run else 0

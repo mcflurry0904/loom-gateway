@@ -90,8 +90,6 @@ class MemoryDriver:
         return self.slots.pop(slot_id, None) is not None
 
     async def list_cameras(self) -> list[CameraDescriptor]:
-        if self.config.hardware:
-            return self.config.hardware.cameras
         return [
             CameraDescriptor(
                 cam_id="sentry",

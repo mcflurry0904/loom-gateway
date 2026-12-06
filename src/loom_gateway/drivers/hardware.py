@@ -2,6 +2,7 @@ import asyncio
 import os
 import re
 import tempfile
+import time
 from collections.abc import Awaitable, Callable
 from pathlib import Path
 from threading import Event
@@ -9,31 +10,49 @@ from typing import Literal
 
 import serial
 import yaml
-from loom_motion.config import SerialConfig
+from loom_motion.config import SerialConfig, load_machine
 from loom_motion.transport.base import GrblExecutionError
 from loom_motion.transport.grbl import GrblSerialTransport
 
 from ..config import Rack
 from ..errors import GatewayError
-from ..schemas import SlotConfig, SlotPowerState
+from ..schemas import CameraDescriptor, SlotConfig, SlotPowerState
 from .mock import MemoryDriver
 
 
 class RackSerialTransport(GrblSerialTransport):
-    def __init__(self, config: SerialConfig):
-        super().__init__(config)
+    def __init__(self, config: SerialConfig, up_command: str = "M5"):
+        super().__init__(config, up_command=up_command)
         self.halted = Event()
 
     def connect(self) -> None:
-        if self.config.port.startswith("socket://") and self.port is None:
-            self.port = serial.serial_for_url(
+        if not self.config.port.startswith("socket://"):
+            super().connect()
+            return
+        if self.port is not None:
+            return
+        try:
+            port = serial.serial_for_url(
                 self.config.port, self.config.baudrate, timeout=self.config.timeout_sec
             )
-        super().connect()
+            self.port = port
+            port.write(b"\r\n\r\n")
+            # A socket peer may send its greeting after the TCP connection is established.
+            # Reading with the configured timeout also supports peers with no greeting.
+            port.readline()
+            if self.config.startup_delay_sec:
+                time.sleep(self.config.startup_delay_sec)
+            port.reset_input_buffer()
+        except OSError as exc:
+            self.disconnect()
+            raise GrblExecutionError(f"GRBL socket startup failed: {exc}") from exc
 
     def disconnect(self) -> None:
-        super().disconnect()
-        self.halted.clear()
+        try:
+            super().disconnect()
+        finally:
+            self.port = None
+            self.halted.clear()
 
     def send_line(self, line: str) -> str:
         if self.halted.is_set():
@@ -76,15 +95,18 @@ class HardwareRackDriver(MemoryDriver):
         self, rack_id: str, config: Rack, runner: Callable[..., Awaitable[None]] = run_command
     ):
         super().__init__(rack_id, config)
-        from loom_motion.config import load_machine
 
         assert config.hardware is not None
         self.settings = config.hardware
-        serial_config = load_machine(config.machine_config).serial
+        machine = load_machine(config.machine_config)
         self.transport = RackSerialTransport(
-            serial_config.model_copy(update={"port": self.settings.serial_port})
+            machine.serial.model_copy(update={"port": self.settings.serial_port}),
+            up_command=machine.z_actuator.up_command,
         )
         self.runner = runner
+
+    async def list_cameras(self) -> list[CameraDescriptor]:
+        return self.settings.cameras
 
     def get_fault_driver(self) -> None:
         return None
