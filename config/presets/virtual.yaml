@@ -1,0 +1,20 @@
+server:
+  host: "127.0.0.1"
+  port: 8760
+  log_level: "INFO"
+
+racks:
+  rack_01:
+    driver: "virtual"
+    machine_config: "../machine.yaml"
+    phones_config: "../phones.yaml"
+    profiles_dir: "../profiles"
+    default_profile: "human_default"
+
+    virtual:
+      daemon_base_url: "http://127.0.0.1:8770"
+      grbl_socket_url: "socket://127.0.0.1:8761"
+      request_timeout_sec: 5.0
+
+    telemetry:
+      power_poll_interval_sec: 5.0

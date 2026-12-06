@@ -1,20 +1,21 @@
 from pathlib import Path
+from typing import Annotated
 
 import typer
 import uvicorn
 
 from .app import create_app
-from .config import load_config
+from .config import find_config, load_config
 from .errors import GatewayError
 
-DEFAULT_CONFIG = Path("config/gateway.yaml")
+Preset = Annotated[str | None, typer.Option("--preset", "-p")]
 app = typer.Typer()
 
 
 @app.command()
-def validate_config(config: Path = DEFAULT_CONFIG) -> None:
+def validate_config(config: Path | None = None, preset: Preset = None) -> None:
     try:
-        settings = load_config(config)
+        settings = load_config(find_config(config, preset))
     except GatewayError as exc:
         typer.echo(str(exc), err=True)
         raise typer.Exit(1) from exc
@@ -23,13 +24,19 @@ def validate_config(config: Path = DEFAULT_CONFIG) -> None:
 
 @app.command()
 def serve(
-    config: Path = DEFAULT_CONFIG,
+    config: Path | None = None,
+    preset: Preset = None,
     host: str | None = None,
     port: int | None = None,
 ) -> None:
-    server = load_config(config).server
+    try:
+        path = find_config(config, preset)
+        server = load_config(path).server
+    except GatewayError as exc:
+        typer.echo(str(exc), err=True)
+        raise typer.Exit(1) from exc
     uvicorn.run(
-        create_app(config),
+        create_app(path),
         host=host or server.host,
         port=port or server.port,
         log_level=server.log_level.lower(),

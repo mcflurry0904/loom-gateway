@@ -1,0 +1,32 @@
+server:
+  host: "127.0.0.1"
+  port: 8760
+  log_level: "INFO"
+
+racks:
+  rack_01:
+    driver: "hardware"
+    machine_config: "../machine.yaml"
+    phones_config: "../phones.yaml"
+    profiles_dir: "../profiles"
+    default_profile: "human_default"
+
+    hardware:
+      serial_port: "/dev/ttyLoomGRBL"
+      cameras:
+        - cam_id: "sentry"
+          role: "overhead_sentry"
+          resolution: [3840, 2160]
+          snapshot_url: "http://127.0.0.1:8888/sentry/snapshot.jpg"
+          mjpeg_url: "http://127.0.0.1:8888/sentry/stream.mjpg"
+        - cam_id: "hand"
+          role: "eye_in_hand"
+          resolution: [1920, 1080]
+          snapshot_url: "http://127.0.0.1:8888/hand/snapshot.jpg"
+          mjpeg_url: "http://127.0.0.1:8888/hand/stream.mjpg"
+      power:
+        backend: "noop" # 可选: noop, uhubctl
+        hub_location: ""
+
+    telemetry:
+      power_poll_interval_sec: 5.0

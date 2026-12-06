@@ -59,6 +59,8 @@ async def test_hardware(tmp_path):
 
 @pytest.mark.parametrize("empty", [False, True])
 async def test_virtual(empty):
+    import json
+
     import httpx
 
     from loom_gateway.drivers.virtual import VirtualRackDriver
@@ -67,33 +69,54 @@ async def test_virtual(empty):
     cfg = load_config("config/gateway.yaml").racks["rack_01"]
     phone = load_phones(cfg.phones_config).phones["phone_01"]
     slot = SlotConfig(slot_id="phone_01", **phone.model_dump())
+    virtual_slot = slot.model_dump(mode="json") | {
+        "model_name": "Generic-6.7-inch",
+        "adapter_type": "web_mock",
+        "adapter_target": None,
+        "physical_size_mm": [72.0, 160.0, 8.2],
+        "pose": {"center_mm": [56.0, 100.0], "yaw_deg": 0.0},
+        "pose_drifted": False,
+        "mock_mode": "target_grid",
+    }
+    expected = slot.model_copy(update={"model_name": virtual_slot["model_name"]})
+    camera = cfg.hardware.cameras[0]
     calls = []
 
     def daemon(request):
         calls.append((request.method, request.url.path))
+        if request.method == "PUT" and request.url.path == "/api/slots/phone_01":
+            assert json.loads(request.content) == slot.model_dump(
+                mode="json", exclude={"slot_id"}, exclude_none=True
+            )
+            return httpx.Response(200, json=virtual_slot)
         if request.method == "PATCH" and request.url.path.startswith("/api/power/"):
             if empty:
                 return httpx.Response(204)
-            return httpx.Response(200, json={"charging": True, "battery_pct": 89})
+            return httpx.Response(
+                200,
+                json={"slot_id": "phone_01", "charging": True, "battery_pct": 89, "online": True},
+            )
         data = {
-            "/api/slots": [slot.model_dump(mode="json")],
-            "/api/cameras": [],
-            "/api/power": {"phone_01": {"charging": True}},
+            "/api/slots": [virtual_slot],
+            "/api/cameras": {"cameras": [camera.model_dump(mode="json") | {"noise_level": 0.1}]},
+            "/api/faults": {"touch_drop_rate": 0.2, "virtual_only": True},
+            "/api/power": {"phone_01": {"slot_id": "phone_01", "charging": True, "fan_rpm": 1234}},
         }.get(request.url.path, {})
         return httpx.Response(200, json=data)
 
     driver = VirtualRackDriver("r", cfg, httpx.MockTransport(daemon))
     try:
-        assert await driver.list_slots() == [slot]
-        await driver.upsert_slot(slot)
+        assert await driver.list_slots() == [expected]
+        assert await driver.upsert_slot(slot) == expected
         await driver.remove_slot(slot.slot_id)
-        await driver.upsert_slot(slot)
+        assert await driver.upsert_slot(slot) == expected
         state = await driver.set_charging(slot.slot_id, True)
         assert state.charging and state.battery_pct == (None if empty else 89)
         assert calls.count(("GET", "/api/power")) == int(empty)
-        assert await driver.list_cameras() == []
-        await driver.configure_faults(FaultInjectionConfig())
-        assert ("PATCH", "/api/slots/phone_01") in calls
+        assert (await driver.get_status())["phone_01"].fan_rpm == 1234
+        assert await driver.list_cameras() == [camera]
+        assert (await driver.configure_faults(FaultInjectionConfig())).touch_drop_rate == 0.2
+        assert calls.count(("PUT", "/api/slots/phone_01")) == 2
         assert ("POST", "/api/faults") in calls
     finally:
         await driver.shutdown()

@@ -1,3 +1,5 @@
+import os
+import re
 from pathlib import Path
 from typing import Literal
 
@@ -50,6 +52,27 @@ class Rack(Model):
 class GatewayConfig(Model):
     server: Server
     racks: dict[str, Rack] = Field(min_length=1)
+
+
+def find_config(config: Path | None = None, preset: str | None = None) -> Path:
+    if config is not None:
+        return config.resolve()
+    if preset is not None:
+        if not re.fullmatch(r"[\w-]+", preset):
+            raise GatewayError("INVALID_CONFIG", f"Invalid preset name: {preset!r}")
+        relative = Path("config", "presets", f"{preset}.yaml")
+    else:
+        env_path = os.getenv("LOOM_GATEWAY_CONFIG")
+        if env_path:
+            return Path(env_path).resolve()
+        relative = Path("config/gateway.yaml")
+
+    cwd = Path.cwd()
+    for directory in (cwd, *cwd.parents):
+        candidate = directory / relative
+        if candidate.is_file():
+            return candidate
+    raise GatewayError("INVALID_CONFIG", f"Could not find {relative} from {cwd}")
 
 
 def load_config(path: str | Path) -> GatewayConfig:

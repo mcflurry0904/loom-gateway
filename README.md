@@ -4,7 +4,7 @@ Loom 项目的边缘设备网关。负责把底层的物理龙门架（真机）
 
 ## 它解决什么问题
 
-- **屏蔽真机与虚拟端差异**：上层只管按 `rack_id` 发动作指令、查状态、拿相机流地址。底层到底是 `MockRackDriver`、`VirtualRackDriver` 还是 `HardwareRackDriver`，只需改 `config/gateway.yaml` 里的 `driver` 字段。
+- **屏蔽真机与虚拟端差异**：上层只管按 `rack_id` 发动作指令、查状态、拿相机流地址。底层到底是 `MockRackDriver`、`VirtualRackDriver` 还是 `HardwareRackDriver`，可在启动时通过 `--preset` 切换。
 - **内嵌 `loom-motion`**：网关直接把 `loom-motion` 当 Python 库调用，在边缘侧完成坐标换算、拟人化轨迹、安全安检和 G-code 发送。
 - **统一追踪与事件推送**：每条请求自动分配或透传 `trace_id`，并通过 WebSocket 广播动作生命周期、急停报警和电源心跳，方便 `loom-eval` 做全链路对账。
 - **控制面与数据面分离**：网关只管控制指令、状态事件和相机地址信令，不中转高带宽视频字节流。
@@ -28,10 +28,22 @@ mypy src
 pytest -v --cov=loom_gateway
 
 # 4. 启动网关（默认 mock 驱动，无需任何硬件或模拟器）
-loom-gateway serve --config config/gateway.yaml
+loom-gateway validate-config
+loom-gateway serve
 ```
 
 启动后可访问 `http://127.0.0.1:8760/docs` 查看自动生成的 OpenAPI 文档。
+
+## 使用预设
+
+从仓库根目录或其子目录运行以下命令。先启动本机的 `virtual-loom-3d` 守护进程，再启动虚拟网关。
+
+```bash
+loom-gateway validate-config --preset virtual
+loom-gateway serve --preset virtual
+```
+
+真机使用 `--preset hardware`，默认串口为 `/dev/ttyLoomGRBL`。`-p` 是 `--preset` 的简写。两个子命令都按以下优先级选择配置：显式 `--config PATH`、`--preset NAME` 对应的 `config/presets/NAME.yaml`、环境变量 `LOOM_GATEWAY_CONFIG`、默认文件 `config/gateway.yaml`。
 
 ## 目录结构
 

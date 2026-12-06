@@ -58,5 +58,8 @@ jobs:
           coverage report --include='*/loom_gateway/event_bus.py' --fail-under=85
           coverage report --include='*/loom_gateway/routes/*' --fail-under=85
 
-      - name: Validate sample configuration
-        run: loom-gateway validate-config --config config/gateway.yaml
+      - name: Validate default and preset configurations
+        run: |
+          loom-gateway validate-config
+          loom-gateway validate-config --preset virtual
+          loom-gateway validate-config --preset hardware

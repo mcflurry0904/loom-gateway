@@ -1,9 +1,9 @@
-from typing import Any, Literal
+from typing import Any, Literal, TypeVar
 from urllib.parse import quote
 
 import httpx
 from loom_motion.config import load_machine
-from pydantic import TypeAdapter
+from pydantic import BaseModel
 
 from ..config import Rack
 from ..errors import GatewayError
@@ -11,6 +11,14 @@ from ..schemas import CameraDescriptor, FaultInjectionConfig, SlotConfig, SlotPo
 from .base import FaultDriver
 from .hardware import RackSerialTransport
 from .mock import MemoryDriver
+
+ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
+
+
+def parse_response(model: type[ResponseModel], data: object) -> ResponseModel:
+    if isinstance(data, dict):
+        data = {key: value for key, value in data.items() if key in model.model_fields}
+    return model.model_validate(data)
 
 
 class VirtualRackDriver(MemoryDriver):
@@ -32,7 +40,6 @@ class VirtualRackDriver(MemoryDriver):
             machine.serial.model_copy(update={"port": settings.grbl_socket_url}),
             up_command=machine.z_actuator.up_command,
         )
-        self.ids: set[str] = set()
 
     async def startup(self) -> None:
         pass
@@ -54,36 +61,32 @@ class VirtualRackDriver(MemoryDriver):
 
     async def list_slots(self) -> list[SlotConfig]:
         data = await self.request("GET", "slots")
-        slots = TypeAdapter(list[SlotConfig]).validate_python(
-            data.get("slots", data) if isinstance(data, dict) else data, strict=False
-        )
-        self.ids = {s.slot_id for s in slots}
-        return slots
+        slots = data["slots"] if isinstance(data, dict) else data
+        return [parse_response(SlotConfig, slot) for slot in slots]
 
     async def upsert_slot(self, slot: SlotConfig) -> SlotConfig:
-        exists = slot.slot_id in self.ids
-        await self.request(
-            "PATCH" if exists else "POST",
-            "slots/" + quote(slot.slot_id, safe="") if exists else "slots",
-            slot.model_dump(mode="json"),
+        data = await self.request(
+            "PUT",
+            "slots/" + quote(slot.slot_id, safe=""),
+            slot.model_dump(mode="json", exclude={"slot_id"}, exclude_none=True),
         )
-        self.ids.add(slot.slot_id)
-        return slot
+        return parse_response(SlotConfig, data)
 
     async def remove_slot(self, slot_id: str) -> bool:
         await self.request("DELETE", "slots/" + quote(slot_id, safe=""))
-        self.ids.discard(slot_id)
         return True
 
     async def list_cameras(self) -> list[CameraDescriptor]:
         data = await self.request("GET", "cameras")
-        return TypeAdapter(list[CameraDescriptor]).validate_python(
-            data.get("cameras", data) if isinstance(data, dict) else data
-        )
+        cameras = data["cameras"] if isinstance(data, dict) else data
+        return [parse_response(CameraDescriptor, camera) for camera in cameras]
 
     async def get_status(self) -> dict[str, SlotPowerState]:
         data = await self.request("GET", "power")
-        return TypeAdapter(dict[str, SlotPowerState]).validate_python(data.get("slots", data))
+        return {
+            key: parse_response(SlotPowerState, value)
+            for key, value in data.get("slots", data).items()
+        }
 
     async def set_charging(self, slot_id: str, enabled: bool) -> SlotPowerState:
         data = await self.request(
@@ -91,11 +94,11 @@ class VirtualRackDriver(MemoryDriver):
         )
         if data is None:
             return (await self.get_status())[slot_id]
-        return SlotPowerState.model_validate(data)
+        return parse_response(SlotPowerState, data)
 
     async def configure_faults(self, config: FaultInjectionConfig) -> FaultInjectionConfig:
-        await self.request("POST", "faults", config.model_dump())
-        return config
+        data = await self.request("POST", "faults", config.model_dump())
+        return config if data is None else parse_response(FaultInjectionConfig, data)
 
     def get_fault_driver(self) -> FaultDriver:
         return self
