@@ -13,6 +13,13 @@ from .hardware import RackSerialTransport
 from .mock import MemoryDriver
 
 
+def _gateway_fields(
+    data: dict[str, Any], model: type[SlotConfig] | type[SlotPowerState]
+) -> dict[str, Any]:
+    # The daemon also returns simulator-only pose, adapter and telemetry metadata.
+    return {key: value for key, value in data.items() if key in model.model_fields}
+
+
 class VirtualRackDriver(MemoryDriver):
     driver_kind: Literal["mock", "virtual", "hardware"] = "virtual"
 
@@ -54,9 +61,11 @@ class VirtualRackDriver(MemoryDriver):
 
     async def list_slots(self) -> list[SlotConfig]:
         data = await self.request("GET", "slots")
-        slots = TypeAdapter(list[SlotConfig]).validate_python(
-            data.get("slots", data) if isinstance(data, dict) else data, strict=False
-        )
+        records = data.get("slots", data) if isinstance(data, dict) else data
+        slots = [
+            SlotConfig.model_validate(_gateway_fields(row, SlotConfig), strict=False)
+            for row in records
+        ]
         self.ids = {s.slot_id for s in slots}
         return slots
 
@@ -83,7 +92,13 @@ class VirtualRackDriver(MemoryDriver):
 
     async def get_status(self) -> dict[str, SlotPowerState]:
         data = await self.request("GET", "power")
-        return TypeAdapter(dict[str, SlotPowerState]).validate_python(data.get("slots", data))
+        states = {}
+        for key, row in data.get("slots", data).items():
+            fields = _gateway_fields(row, SlotPowerState)
+            if "slots" in data:
+                fields.setdefault("fan_rpm", data.get("fan_rpm"))
+            states[key] = SlotPowerState.model_validate(fields)
+        return states
 
     async def set_charging(self, slot_id: str, enabled: bool) -> SlotPowerState:
         data = await self.request(
@@ -91,7 +106,7 @@ class VirtualRackDriver(MemoryDriver):
         )
         if data is None:
             return (await self.get_status())[slot_id]
-        return SlotPowerState.model_validate(data)
+        return SlotPowerState.model_validate(_gateway_fields(data, SlotPowerState))
 
     async def configure_faults(self, config: FaultInjectionConfig) -> FaultInjectionConfig:
         await self.request("POST", "faults", config.model_dump())

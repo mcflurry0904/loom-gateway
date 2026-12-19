@@ -74,11 +74,18 @@ async def test_virtual(empty):
         if request.method == "PATCH" and request.url.path.startswith("/api/power/"):
             if empty:
                 return httpx.Response(204)
-            return httpx.Response(200, json={"charging": True, "battery_pct": 89})
+            return httpx.Response(
+                200, json={"slot_id": "phone_01", "charging": True, "battery_pct": 89}
+            )
         data = {
-            "/api/slots": [slot.model_dump(mode="json")],
+            "/api/slots": [
+                slot.model_dump(mode="json") | {"pose_drifted": True, "mock_mode": "target_grid"}
+            ],
             "/api/cameras": [],
-            "/api/power": {"phone_01": {"charging": True}},
+            "/api/power": {
+                "fan_rpm": 1800,
+                "slots": {"phone_01": {"slot_id": "phone_01", "charging": True}},
+            },
         }.get(request.url.path, {})
         return httpx.Response(200, json=data)
 
@@ -90,6 +97,8 @@ async def test_virtual(empty):
         await driver.upsert_slot(slot)
         state = await driver.set_charging(slot.slot_id, True)
         assert state.charging and state.battery_pct == (None if empty else 89)
+        if empty:
+            assert state.fan_rpm == 1800
         assert calls.count(("GET", "/api/power")) == int(empty)
         assert await driver.list_cameras() == []
         await driver.configure_faults(FaultInjectionConfig())
