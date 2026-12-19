@@ -17,6 +17,7 @@ ResponseModel = TypeVar("ResponseModel", bound=BaseModel)
 
 def parse_response(model: type[ResponseModel], data: object) -> ResponseModel:
     if isinstance(data, dict):
+        # Ignore simulator-only pose, adapter and telemetry metadata.
         data = {key: value for key, value in data.items() if key in model.model_fields}
     return model.model_validate(data)
 
@@ -83,10 +84,13 @@ class VirtualRackDriver(MemoryDriver):
 
     async def get_status(self) -> dict[str, SlotPowerState]:
         data = await self.request("GET", "power")
-        return {
-            key: parse_response(SlotPowerState, value)
-            for key, value in data.get("slots", data).items()
-        }
+        states = {}
+        for key, row in data.get("slots", data).items():
+            if "slots" in data:
+                # A slot-specific reading takes precedence over the rack fan.
+                row = {"fan_rpm": data.get("fan_rpm"), **row}
+            states[key] = parse_response(SlotPowerState, row)
+        return states
 
     async def set_charging(self, slot_id: str, enabled: bool) -> SlotPowerState:
         data = await self.request(

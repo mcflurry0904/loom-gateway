@@ -58,7 +58,8 @@ async def test_hardware(tmp_path):
 
 
 @pytest.mark.parametrize("empty", [False, True])
-async def test_virtual(empty):
+@pytest.mark.parametrize("wrapped", [False, True])
+async def test_virtual(empty, wrapped):
     import json
 
     import httpx
@@ -80,6 +81,11 @@ async def test_virtual(empty):
     }
     expected = slot.model_copy(update={"model_name": virtual_slot["model_name"]})
     camera = cfg.hardware.cameras[0]
+    power = {"phone_01": {"slot_id": "phone_01", "charging": True}}
+    if wrapped:
+        power["phone_02"] = {"slot_id": "phone_02", "fan_rpm": 1500}
+    else:
+        power["phone_01"]["fan_rpm"] = 1234
     calls = []
 
     def daemon(request):
@@ -97,10 +103,10 @@ async def test_virtual(empty):
                 json={"slot_id": "phone_01", "charging": True, "battery_pct": 89, "online": True},
             )
         data = {
-            "/api/slots": [virtual_slot],
+            "/api/slots": {"slots": [virtual_slot]} if wrapped else [virtual_slot],
             "/api/cameras": {"cameras": [camera.model_dump(mode="json") | {"noise_level": 0.1}]},
             "/api/faults": {"touch_drop_rate": 0.2, "virtual_only": True},
-            "/api/power": {"phone_01": {"slot_id": "phone_01", "charging": True, "fan_rpm": 1234}},
+            "/api/power": {"fan_rpm": 1800, "slots": power} if wrapped else power,
         }.get(request.url.path, {})
         return httpx.Response(200, json=data)
 
@@ -112,8 +118,14 @@ async def test_virtual(empty):
         assert await driver.upsert_slot(slot) == expected
         state = await driver.set_charging(slot.slot_id, True)
         assert state.charging and state.battery_pct == (None if empty else 89)
+        expected_rpm = 1800 if wrapped else 1234
+        if empty:
+            assert state.fan_rpm == expected_rpm
         assert calls.count(("GET", "/api/power")) == int(empty)
-        assert (await driver.get_status())["phone_01"].fan_rpm == 1234
+        states = await driver.get_status()
+        assert states["phone_01"].fan_rpm == expected_rpm
+        if wrapped:
+            assert states["phone_02"].fan_rpm == 1500
         assert await driver.list_cameras() == [camera]
         assert (await driver.configure_faults(FaultInjectionConfig())).touch_drop_rate == 0.2
         assert calls.count(("PUT", "/api/slots/phone_01")) == 2
