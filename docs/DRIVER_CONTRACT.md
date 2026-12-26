@@ -6,7 +6,7 @@
 
 ```python
 from typing import Literal, Protocol
-from loom_motion.transport.base import Transport
+from loom_gateway.motion.transport.base import Transport
 
 class CameraProvider(Protocol):
     async def list_cameras(self) -> list[CameraDescriptor]: ...
@@ -39,17 +39,17 @@ class RackDriver(Protocol):
 ## 2. 三种内置驱动实现要求
 
 ### 2.1 `MockRackDriver`（开发与 CI 默认驱动）
-- **运动层**：包装 `loom_motion.transport.mock_serial.MockSerialTransport`，额外支持可编程的故障注入（模拟下一次超时或执行到第 N 行抛出 `GrblExecutionError`），用于测试网关急停与 `503` 恢复流程。
+- **运动层**使用 `loom_gateway.motion.transport.mock.MockSerialTransport`，可模拟下一次超时或在第 N 行抛出 `GrblExecutionError`，用于测试网关急停与 `503` 恢复流程。
 - **槽位层**：初始化时从 `phones.yaml` 加载到内存，支持增删改，不覆盖磁盘原文件。
 - **电源与相机**：内存状态机模拟充放电；返回预设的虚拟相机占位 URL。
 
 ### 2.2 `VirtualRackDriver`（对接 `virtual-loom-3d`）
-- **运动层**：使用 `loom_motion.transport.grbl_serial.GrblSerialTransport`，端口配置为 `socket://host:8761`（由 `pyserial.serial_for_url` 支持，或通过注入工厂函数方便测试）。
+- **运动层**使用 `loom_gateway.motion.transport.grbl.GrblSerialTransport`，由 `serial.serial_for_url` 连接 `socket://host:8761`。
 - **槽位/电源/相机/故障注入**：使用 `httpx.AsyncClient` 转发到 `virtual-loom-3d` 守护进程对应的 REST 接口（`/api/slots`、`/api/power`、`/api/cameras`、`/api/faults`）。
 
 ### 2.3 `HardwareRackDriver`（对接真实物理机架）
 - **运动层**：使用 `GrblSerialTransport` 连接配置的物理串口（如 `/dev/ttyLoomGRBL`）。
 - **槽位层**：读写本地 `phones.yaml` 文件（采用先写临时文件再原子替换，防止断电写坏配置）。
 - **相机层**：直接返回 `gateway.yaml` 中配置的本地 UVC / MediaMTX 流地址。
-- **电源层**：支持 `noop`（仅记录开关态，适合未装可编程 USB Hub 时）和 `uhubctl`（预留命令行调用接口，通过注入执行器支持单元测试）。
+- **电源层**支持 `noop`（仅记录开关态）和 `uhubctl`。命令执行超过 10 秒时，驱动终止并回收子进程，返回 `HARDWARE_EXECUTION_ERROR`。
 - **故障注入**：`get_fault_driver()` 固定返回 `None`，触发北向 `501 UNSUPPORTED_IN_DRIVER`。

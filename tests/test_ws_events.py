@@ -1,3 +1,13 @@
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from starlette.websockets import WebSocketDisconnect
+
+from loom_gateway.event_bus import EventBus
+from loom_gateway.routes.ws import events
+
 from .conftest import BASE
 
 
@@ -17,11 +27,31 @@ def test_trace(client):
 
 
 def test_unknown_rack(client):
-    import pytest
-    from starlette.websockets import WebSocketDisconnect
-
     with (
         pytest.raises(WebSocketDisconnect),
         client.websocket_connect("/ws/v1/racks/missing/events"),
     ):
         pass
+
+
+@pytest.mark.parametrize("error", [RuntimeError, ConnectionResetError])
+async def test_send_failure_unsubscribes_and_cancels_reader(error):
+    bus = EventBus("rack_01")
+    racks = {"rack_01": SimpleNamespace(bus=bus)}
+    readers = []
+
+    async def receive():
+        readers.append(asyncio.current_task())
+        bus.publish("hardware.alarm", "trace")
+        await asyncio.Future()
+
+    ws = SimpleNamespace(
+        app=SimpleNamespace(state=SimpleNamespace(racks=racks)),
+        accept=AsyncMock(),
+        send_json=AsyncMock(side_effect=error("disconnected")),
+        receive=receive,
+    )
+    await asyncio.wait_for(events(ws, "rack_01"), timeout=2)
+    ws.send_json.assert_awaited_once()
+    assert not bus.listeners
+    assert len(readers) == 1 and readers[0].cancelled()

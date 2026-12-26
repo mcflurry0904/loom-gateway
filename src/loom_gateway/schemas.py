@@ -1,8 +1,9 @@
 from typing import Literal
 
-from loom_motion.config import CalibrationPoints, PhoneConfig
-from loom_motion.models import MoveIntent, SwipeIntent, TapIntent
 from pydantic import BaseModel, ConfigDict, Field
+
+from .motion.config import CalibrationPoints, PhoneConfig
+from .motion.models import MoveIntent, SwipeIntent, TapIntent
 
 
 class Model(BaseModel):
@@ -64,5 +65,5 @@ class SlotPowerState(Model):
 
 class FaultInjectionConfig(Model):
     grbl_timeout_next: bool = False
-    grbl_alarm_after_lines: int | None = Field(default=None, ge=0)
+    grbl_alarm_after_lines: int | None = Field(default=None, ge=1)
     touch_drop_rate: float = Field(default=0, ge=0, le=1)

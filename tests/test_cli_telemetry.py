@@ -1,3 +1,6 @@
+import sys
+
+import pytest
 from fastapi.testclient import TestClient
 from typer.testing import CliRunner
 
@@ -12,6 +15,33 @@ def test_cli(tmp_path):
     assert (
         runner.invoke(app, ["validate-config", "--config", str(tmp_path / "absent")]).exit_code == 1
     )
+
+
+@pytest.mark.parametrize("with_matplotlib", [True, False])
+def test_simulate_command(tmp_path, monkeypatch, with_matplotlib):
+    if not with_matplotlib:
+        monkeypatch.setitem(sys.modules, "matplotlib.collections", None)
+    output = tmp_path / "trajectory.png"
+    result = CliRunner().invoke(
+        app,
+        [
+            "motion",
+            "simulate",
+            "--machine",
+            "config/machine.yaml",
+            "--phones",
+            "config/phones.yaml",
+            "--output",
+            str(output),
+        ],
+    )
+    if not with_matplotlib:
+        assert result.exit_code == 1
+        assert "loom-gateway[sim]" in result.stderr
+        assert not output.exists()
+        return
+    assert result.exit_code == 0, result.output
+    assert output.read_bytes().startswith(b"\x89PNG\r\n\x1a\n")
 
 
 def test_periodic():

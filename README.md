@@ -5,22 +5,21 @@ Loom 项目的边缘设备网关。负责把底层的物理龙门架（真机）
 ## 它解决什么问题
 
 - **屏蔽真机与虚拟端差异**：上层只管按 `rack_id` 发动作指令、查状态、拿相机流地址。底层到底是 `MockRackDriver`、`VirtualRackDriver` 还是 `HardwareRackDriver`，可在启动时通过 `--preset` 切换。
-- **内嵌 `loom-motion`**：网关直接把 `loom-motion` 当 Python 库调用，在边缘侧完成坐标换算、拟人化轨迹、安全安检和 G-code 发送。
+- **内置运动学与安全内核**。同步子包 `loom_gateway.motion` 负责坐标标定、拟人化轨迹规划、安全校验和 G-code 发送。
 - **统一追踪与事件推送**：每条请求自动分配或透传 `trace_id`，并通过 WebSocket 广播动作生命周期、急停报警和电源心跳，方便 `loom-eval` 做全链路对账。
 - **控制面与数据面分离**：网关只管控制指令、状态事件和相机地址信令，不中转高带宽视频字节流。
 
 ## 快速开始
 
-前提：本地已检出或安装同级仓库 `loom-motion`。
+使用 Python 3.11 或更高版本。只需安装本仓库，无需检出或单独安装 `loom-motion`。
 
 ```bash
 # 1. 创建虚拟环境
 python3.11 -m venv .venv
 source .venv/bin/activate
 
-# 2. 先以可编辑模式安装 loom-motion，再安装本仓库
-pip install -e ../loom-motion
-pip install -e ".[dev]"
+# 2. 安装网关、开发工具和二维仿真依赖
+python -m pip install -e ".[dev,sim]"
 
 # 3. 跑静态检查、类型检查和测试
 ruff check src tests
@@ -33,6 +32,15 @@ loom-gateway serve
 ```
 
 启动后可访问 `http://127.0.0.1:8760/docs` 查看自动生成的 OpenAPI 文档。
+
+## 运动预演与二维仿真
+
+在仓库根目录运行以下命令，无需连接硬件。基础安装 `python -m pip install -e .` 支持网关和 G-code 预演。渲染 PNG 时才加载 Matplotlib，可用 `python -m pip install -e ".[sim]"` 单独启用仿真。
+
+```bash
+loom-gateway motion dry-run --action tap --phone phone_01 --u 540 --v 1200
+loom-gateway motion simulate --machine config/machine.yaml --phones config/phones.yaml --output artifacts/trajectory.png
+```
 
 ## 使用预设
 

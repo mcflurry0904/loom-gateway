@@ -2,13 +2,12 @@ import random
 import time
 from typing import Literal
 
-from loom_motion.config import load_phones
-from loom_motion.models import ExecutionReport, GCodeProgram
-from loom_motion.transport.base import GrblExecutionError, Transport
-from loom_motion.transport.mock import MockSerialTransport
-
 from ..config import Rack
 from ..errors import GatewayError
+from ..motion.config import load_phones
+from ..motion.models import ExecutionReport, GCodeProgram
+from ..motion.transport.base import GrblExecutionError, Transport
+from ..motion.transport.mock import MockSerialTransport
 from ..schemas import CameraDescriptor, FaultInjectionConfig, SlotConfig, SlotPowerState
 from .base import CameraProvider, FaultDriver, PowerDriver, SlotRegistryDriver
 
@@ -26,7 +25,7 @@ class FaultTransport(MockSerialTransport):
             raise GrblExecutionError("simulated timeout")
         remaining = self.faults.grbl_alarm_after_lines
         if remaining is not None:
-            if remaining == 0:
+            if remaining == 1:
                 self.faults.grbl_alarm_after_lines = None
                 raise GrblExecutionError("simulated ALARM")
             self.faults.grbl_alarm_after_lines = remaining - 1

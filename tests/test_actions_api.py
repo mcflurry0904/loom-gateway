@@ -1,6 +1,7 @@
 import re
 
 import pytest
+import yaml
 
 from .conftest import BASE
 
@@ -36,6 +37,29 @@ def test_dry_and_safety(client):
         response = client.post(BASE + "/actions", json={"intent": bad})
         assert response.status_code == 422
         assert response.json()["error"]["code"] == "SAFETY_VIOLATION"
+    assert not rack.transport.lines
+
+
+def test_dry_run_with_other_profile_preserves_live_controller(client, tmp_path):
+    rack = client.app.state.racks["rack_01"]
+    original = rack.controller
+    profile = yaml.safe_load(
+        (rack.config.profiles_dir / "human_default.yaml").read_text(encoding="utf8")
+    )
+    profile["profile"]["name"] = "preview"
+    profile["profile"]["tap"].update(dwell_mean_ms=123, dwell_std_ms=0)
+    (tmp_path / "preview.yaml").write_text(yaml.safe_dump(profile), encoding="utf8")
+    rack.config.profiles_dir = tmp_path
+    response = client.post(
+        BASE + "/actions",
+        json={
+            "intent": {"type": "tap", "phone_id": "phone_01", "pixel_xy": [540, 1200]},
+            "options": {"profile": "preview", "dry_run": True, "include_plan": True},
+        },
+    )
+    assert response.status_code == 200, response.text
+    assert "G4 P0.123" in response.json()["gcode_lines"]
+    assert rack.controller is original
     assert not rack.transport.lines
 
 

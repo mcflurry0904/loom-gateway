@@ -13,35 +13,20 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    defaults:
-      run:
-        working-directory: loom-gateway
     steps:
       - name: Check out gateway
         uses: actions/checkout@v6
         with:
-          path: loom-gateway
-          persist-credentials: false
-
-      - name: Check out motion dependency
-        uses: actions/checkout@v6
-        with:
-          repository: mcflurry0904/loom-motion
-          ref: 385ad25879b02ea4f3be2d7d3306ab86586cf374
-          path: loom-motion
-          token: ${{ secrets.LOOM_MOTION_READ_TOKEN || github.token }}
           persist-credentials: false
 
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
           cache: pip
-          cache-dependency-path: |
-            loom-gateway/pyproject.toml
-            loom-motion/pyproject.toml
+          cache-dependency-path: pyproject.toml
 
-      - name: Install projects and development dependencies
-        run: python -m pip install -e '../loom-motion[dev]' -e '.[dev]'
+      - name: Install gateway and development dependencies
+        run: python -m pip install -e '.[dev,sim]'
 
       - name: Lint
         run: ruff check src tests

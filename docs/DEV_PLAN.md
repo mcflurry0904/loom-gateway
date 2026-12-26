@@ -8,7 +8,7 @@
 
 - **Milestone 1：南向驱动契约与 `MockRackDriver`**
   - 实现 `drivers/base.py` 与 `drivers/mock.py`（含可编程故障注入的 Mock Transport、内存槽位与模拟电源）。
-  - 自检：驱动基础单测通过，能与 `loom-motion` 的 `MotionController` 正常衔接。
+  - 驱动基础单测应通过，并能与 `loom_gateway.motion` 的 `MotionController` 正常衔接。
 
 - **Milestone 2：事件总线与机柜运行时（核心并发控制）**
   - 实现 `event_bus.py`（每机柜多订阅者广播，防慢消费者阻塞）。

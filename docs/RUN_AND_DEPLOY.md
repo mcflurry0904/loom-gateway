@@ -3,9 +3,8 @@
 ## 1. 本地开发运行
 
 ```bash
-# 1. 确保同级目录已有 loom-motion，安装两个包
-pip install -e ../loom-motion
-pip install -e ".[dev]"
+# 1. 在网关仓库根目录安装开发和仿真依赖
+python -m pip install -e ".[dev,sim]"
 
 # 2. 启动默认 mock 驱动网关
 loom-gateway serve --config config/gateway.yaml

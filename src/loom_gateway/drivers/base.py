@@ -1,7 +1,6 @@
 from typing import Literal, Protocol
 
-from loom_motion.transport.base import Transport
-
+from ..motion.transport.base import Transport
 from ..schemas import CameraDescriptor, FaultInjectionConfig, SlotConfig, SlotPowerState
 
 

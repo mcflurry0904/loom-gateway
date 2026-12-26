@@ -7,9 +7,11 @@ import uvicorn
 from .app import create_app
 from .config import find_config, load_config
 from .errors import GatewayError
+from .motion.cli import app as motion_app
 
 Preset = Annotated[str | None, typer.Option("--preset", "-p")]
 app = typer.Typer()
+app.add_typer(motion_app, name="motion", help="Preview G-code or render a 2D trajectory.")
 
 
 @app.command()

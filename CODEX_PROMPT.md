@@ -10,7 +10,7 @@
 
 ### 执行规则
 1. **严格按 `docs/DEV_PLAN.md` 的 Milestone 0 → Milestone 5 顺序逐步推进**，不要跳步，不要一次性写完所有文件再统一调试。
-2. **先检查 `loom-motion` 依赖的真实接口**：开始写代码前，先查看当前 Python 环境中已安装的 `loom_motion` 包的实际类签名和异常类型（如 `MotionController`、`TapIntent`、`SwipeIntent`、`MoveIntent`、`SafetyViolationError`、`GrblExecutionError`、`MockSerialTransport`、`GrblSerialTransport`），确保无缝对接，不要凭记忆瞎猜字段名。
+2. **先检查内置运动内核的接口**。以 `src/loom_gateway/motion/` 中的控制器、动作模型、安全校验和传输接口为准，保持内核同步且独立于网关外层。
 3. **每完成一个 Milestone**，立刻编写对应单元测试并在终端执行 `ruff check src tests`、`mypy src` 和 `pytest`，全部通过后再进入下一个 Milestone。
 4. **核心工程红线（必须严格遵守）**：
    - **禁止在 `asyncio` 事件循环里直接调用同步阻塞串口**：每个机柜的 `MotionController` 调用必须隔离在单机柜专属工作线程中。
@@ -24,4 +24,4 @@
    - `mypy src`
    - `pytest -v --cov=loom_gateway --cov-report=term-missing`
    - `loom-gateway validate-config --config config/gateway.yaml`
-6. 最终向我汇报：每个 Milestone 完成情况、测试覆盖率结果，以及与 `loom-motion` 对接时发现的任何接口细节或边界问题。现在先检查环境里的 `loom_motion` 接口，然后开始执行 Milestone 0。
+6. 最终向我汇报每个 Milestone 的完成情况、测试覆盖率以及对接 `loom_gateway.motion` 时发现的边界问题。先检查内置运动内核接口，再开始执行 Milestone 0。

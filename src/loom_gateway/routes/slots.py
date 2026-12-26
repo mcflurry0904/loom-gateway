@@ -29,7 +29,7 @@ async def create(request: Request, rack: RackDep, body: SlotConfig) -> dict[str,
     await rack.protected(
         rack.change_slot(request.state.trace, body.slot_id, "created", body.model_dump())
     )
-    return reply(request, slot=body)
+    return reply(request, slot=rack.slots[body.slot_id])
 
 
 @router.patch("/slots/{slot_id}")

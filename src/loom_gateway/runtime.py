@@ -7,17 +7,17 @@ from functools import partial
 from typing import Any, TypeVar
 
 import numpy as np
-from loom_motion.config import PhonesConfig, load_machine, load_profile
-from loom_motion.models import MotionPlan, MotionState
-from loom_motion.pipeline import MotionController
-from loom_motion.safety import SafetyViolationError
-from loom_motion.transport.base import GrblExecutionError
 from pydantic import ValidationError
 
 from .config import Rack
 from .drivers.base import RackDriver
 from .errors import GatewayError
 from .event_bus import EventBus, new_trace, now_ms
+from .motion.config import PhonesConfig, load_machine, load_profile
+from .motion.models import MotionPlan, MotionState, MoveIntent
+from .motion.pipeline import MotionController
+from .motion.safety import SafetyViolationError
+from .motion.transport.base import GrblExecutionError
 from .schemas import Action, SlotConfig
 
 T = TypeVar("T")
@@ -55,7 +55,12 @@ class RackRuntime:
         try:
             parameters = load_profile(self.config.profiles_dir / f"{profile}.yaml")
             controller = MotionController(
-                self.machine, phones(slots), parameters, self.transport, np.random.default_rng(seed)
+                self.machine,
+                phones(slots),
+                parameters,
+                self.transport,
+                np.random.default_rng(seed),
+                clock=self.controller.clock if hasattr(self, "controller") else time.monotonic,
             )
         except (OSError, ValueError, TypeError) as exc:
             raise GatewayError("INVALID_CONFIG", str(exc)) from exc
@@ -144,6 +149,18 @@ class RackRuntime:
             )
         finally:
             self.stopping -= 1
+            # Start cooldown after the lift write, even if the port was disconnected.
+            controller = getattr(self, "controller", None)
+            self.positions = self.positions.model_copy(
+                update={
+                    "z_is_down": False,
+                    "phone_id": None,
+                    "cooldown_elapsed_ms": 0.0,
+                    "last_z_up_monotonic": controller.clock() if controller else time.monotonic(),
+                }
+            )
+            if controller is not None:
+                controller.state = self.positions
         self.bus.publish(
             "hardware.alarm", trace, source=source, reason=reason, estop_triggered=True
         )
@@ -157,15 +174,14 @@ class RackRuntime:
             if self.stop_sequence != previous:
                 raise GatewayError("RACK_ALARMED", "interrupted reset")
             if home:
-                from loom_motion.models import MoveIntent
-
                 await self.work(
                     self.controller.execute,
                     [MoveIntent(target_mm=self.machine.machine.home_position_mm)],
                 )
+                if self.stop_sequence != previous:
+                    self.controller.state = self.positions
+                    raise GatewayError("RACK_ALARMED", "interrupted reset")
                 self.positions = self.controller.state
-            if self.stop_sequence != previous:
-                raise GatewayError("RACK_ALARMED", "interrupted reset")
             self.alarm = None
             self.bus.publish("rack.reset", trace, home_requested=home)
         except (GrblExecutionError, OSError) as exc:
@@ -187,13 +203,13 @@ class RackRuntime:
         try:
             if intent.type != "move" and intent.phone_id not in self.slots:
                 raise GatewayError("SLOT_NOT_FOUND", intent.phone_id)
-            self.controller = await self.work(
+            controller = await self.work(
                 self.controller_for,
                 opt.profile or self.config.default_profile,
                 opt.seed,
                 list(self.slots.values()),
             )
-            program = await self.work(self.controller.compile, [intent])
+            program = await self.work(controller.compile, [intent])
             plan = program.source_plan
             planned = time.monotonic()
             self.bus.publish(
@@ -207,6 +223,7 @@ class RackRuntime:
             if self.alarm is not None:
                 raise GrblExecutionError("interrupted by emergency stop")
             if not opt.dry_run:
+                self.controller = controller
                 next_state = await self.work(self.validated_end_state, plan)
                 if self.alarm is not None:
                     raise GrblExecutionError("interrupted by emergency stop")
@@ -214,8 +231,8 @@ class RackRuntime:
                 if self.alarm is not None:
                     raise GrblExecutionError("interrupted by emergency stop")
                 if any(s.kind == "z_up" for s in plan.segments):
-                    next_state.last_z_up_monotonic = self.controller.clock()
-                self.positions = self.controller.state = next_state
+                    next_state.last_z_up_monotonic = controller.clock()
+                self.positions = controller.state = next_state
                 count = report.lines_sent
             executed = (time.monotonic() - planned) * 1000 if not opt.dry_run else 0
             final = {"final_gantry_mm": self.positions.xy_mm, "z_is_down": self.positions.z_is_down}
@@ -280,8 +297,15 @@ class RackRuntime:
             if change == "deleted":
                 await registry.remove_slot(key)
             else:
-                await registry.upsert_slot(slots[key])
+                requested = slots[key]
+                slots[key] = await registry.upsert_slot(requested)
+                if slots[key] != requested:
+                    # A registry can normalize calibration as well as device metadata.
+                    controller = await self.work(
+                        self.controller_for, self.config.default_profile, None, list(slots.values())
+                    )
             self.slots = slots
+            controller.state = self.positions
             self.controller = controller
             self.bus.publish("slot.updated", trace, slot_id=key, change_type=change)
         except ValidationError as exc:

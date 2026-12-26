@@ -4,10 +4,10 @@ from pathlib import Path
 from typing import Literal
 
 import yaml
-from loom_motion.config import load_machine, load_phones, load_profile
 from pydantic import Field
 
 from .errors import GatewayError
+from .motion.config import load_machine, load_phones, load_profile
 from .schemas import CameraDescriptor, Model
 
 

@@ -29,7 +29,7 @@
 | `404` | `RACK_NOT_FOUND` / `SLOT_NOT_FOUND` | 机柜 ID 或目标槽位不存在 |
 | `409` | `RACK_BUSY` | 机柜正在执行动作，拒绝并发新指令或槽位热更新 |
 | `409` | `RACK_ALARMED` | 机柜处于急停/报警锁定状态，必须先调用 `/reset` |
-| `422` | `SAFETY_VIOLATION` | 被 `loom-motion` 的 `SafetyGuard` 拦截，底层未发送任何指令 |
+| `422` | `SAFETY_VIOLATION` | 被 `loom_gateway.motion` 的 `SafetyGuard` 拦截，底层未发送任何指令 |
 | `501` | `UNSUPPORTED_IN_DRIVER` | 在不支持的驱动（如 `hardware`）上调用虚拟端专属调试接口 |
 | `503` | `HARDWARE_EXECUTION_ERROR` | 底层串口返回 `error`/`ALARM` 或超时，网关已自动触发急停并切入 `alarm` 态 |
 
@@ -146,7 +146,7 @@
 - `POST /api/v1/racks/{rack_id}/slots`：新增槽位。
 - `PATCH /api/v1/racks/{rack_id}/slots/{slot_id}`：局部更新槽位标定点或安全边距。
 - `DELETE /api/v1/racks/{rack_id}/slots/{slot_id}`：删除槽位。
-- `GET /api/v1/racks/{rack_id}/slots/export-phones-yaml`：以 `text/yaml` 返回与 `loom-motion` 完全兼容的 `phones.yaml`。
+- `GET /api/v1/racks/{rack_id}/slots/export-phones-yaml` 以 `text/yaml` 返回 `loom_gateway.motion` 可直接加载的 `phones.yaml`。
 
 槽位 JSON 结构：
 ```json
@@ -175,6 +175,7 @@
 
 - `POST /api/v1/racks/{rack_id}/debug/faults`
   - Body：`{"grbl_timeout_next": false, "grbl_alarm_after_lines": null, "touch_drop_rate": 0.0}`
+  - `grbl_alarm_after_lines` 为 `null` 时关闭行号报警。设为正整数 N 时，在第 N 行触发报警。设为 `1` 时首行即报警，`0` 返回 HTTP 400。
   - 在 `hardware` 驱动下必须返回 `501 UNSUPPORTED_IN_DRIVER`。
 
 ---
@@ -201,7 +202,7 @@
 | `type` | 触发时机 | 关键 `payload` 字段 |
 | :--- | :--- | :--- |
 | `action.accepted` | 拿到机柜锁准备执行 | `intent`, `dry_run` |
-| `action.planned` | `loom-motion` 规划并安检通过 | `estimated_ms`, `gcode_line_count`, `segment_count` |
+| `action.planned` | `loom_gateway.motion` 规划并安检通过 | `estimated_ms`, `gcode_line_count`, `segment_count` |
 | `action.completed` | 底层执行完成 | `executed_ms`, `final_gantry_mm`, `z_is_down` |
 | `action.rejected` | 安检或参数拦截 | `code`, `reason` |
 | `hardware.alarm` | 串口异常/超时或手动 `/estop` | `source`, `reason`, `estop_triggered` |
